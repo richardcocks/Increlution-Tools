@@ -20,7 +20,7 @@ import type { FolderTreeNode } from './types/models'
 import { ActionType } from './types/models'
 import { makeSkillActionKey } from './types/settings'
 import { filterLoadoutByChapters, normalizeLoadoutData } from './utils/loadoutData'
-import { buildEffectiveReadOnlyMap } from './utils/folderUtils'
+import { buildEffectiveReadOnlyMap, findFolderById, findLoadoutInTree } from './utils/folderUtils'
 import { SettingsPage } from './pages/SettingsPage'
 import { FavouritesPage } from './pages/FavouritesPage'
 import { ManageSharesPage } from './pages/ManageSharesPage'
@@ -136,7 +136,10 @@ function App() {
 
   // Initial fetch of folder tree
   useEffect(() => {
-    fetchFolderTree()
+    const load = async () => {
+      await fetchFolderTree()
+    }
+    load()
   }, [fetchFolderTree])
 
   // Sync URL params to state (handles initial load, back/forward, and direct URL access)
@@ -159,6 +162,8 @@ function App() {
     // Handle shared loadout: /loadouts/shared/:token
     if (params.token) {
       if (viewingShareToken !== params.token) {
+        // The URL is the external source of truth here; this effect mirrors it into state.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         setViewingShareToken(params.token)
         setViewingSharedFolder(null)
         setSelectedLoadoutId(null)
@@ -497,30 +502,6 @@ function App() {
     return path;
   }
 
-  // Helper to find a folder node by ID
-  const findFolderById = (tree: FolderTreeNode, folderId: number): FolderTreeNode | null => {
-    if (tree.id === folderId) return tree;
-    for (const sub of tree.subFolders) {
-      const found = findFolderById(sub, folderId);
-      if (found) return found;
-    }
-    return null;
-  }
-
-  // Helper to find a loadout and its parent folder by loadout ID
-  const findLoadoutInTree = (
-    tree: FolderTreeNode,
-    loadoutId: number
-  ): { folder: FolderTreeNode | null; loadout: { id: number; name: string } | null } => {
-    const loadout = tree.loadouts.find(l => l.id === loadoutId)
-    if (loadout) return { folder: tree, loadout }
-    for (const sub of tree.subFolders) {
-      const result = findLoadoutInTree(sub, loadoutId)
-      if (result.loadout) return result
-    }
-    return { folder: null, loadout: null }
-  }
-
   const handleCreateLoadout = async (folderId: number) => {
     setPendingDelete(null)
     try {
@@ -849,7 +830,6 @@ function App() {
       // Add to bucket
       return [...prev, { id: loadout.id, name: loadout.name }]
     })
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLoadoutId, folderTree])
 
   const handleCompareNow = useCallback(() => {

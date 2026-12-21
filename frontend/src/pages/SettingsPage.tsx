@@ -36,7 +36,7 @@ export function SettingsPage({ onClose }: { onClose: () => void }) {
   }, []);
 
   // Chapter unlock form state
-  const [selectedChapter, setSelectedChapter] = useState<number | null>(null);
+  const [chosenChapter, setChosenChapter] = useState<number | null>(null);
   const [explorationGuess, setExplorationGuess] = useState('');
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [unlockSuccess, setUnlockSuccess] = useState<string | null>(null);
@@ -71,15 +71,10 @@ export function SettingsPage({ onClose }: { onClose: () => void }) {
     }
   }, [showClearDataConfirm]);
 
-  // Auto-select first locked chapter if none selected
-  useEffect(() => {
-    if (selectedChapter === null && lockedChapters.length > 0) {
-      setSelectedChapter(lockedChapters[0]);
-    } else if (selectedChapter !== null && unlockedChaptersSet.has(selectedChapter)) {
-      // Current selection was unlocked, select next locked chapter
-      setSelectedChapter(lockedChapters.length > 0 ? lockedChapters[0] : null);
-    }
-  }, [lockedChapters, selectedChapter, unlockedChaptersSet]);
+  // Use the chosen chapter while it is still locked, otherwise the first locked chapter
+  const selectedChapter = chosenChapter !== null && !unlockedChaptersSet.has(chosenChapter)
+    ? chosenChapter
+    : lockedChapters[0] ?? null;
 
   const handleUnlockAttempt = async () => {
     if (selectedChapter === null || !explorationGuess.trim() || isUnlocking) return;
@@ -237,7 +232,7 @@ export function SettingsPage({ onClose }: { onClose: () => void }) {
                   id="chapter-select"
                   value={selectedChapter ?? ''}
                   onChange={(e) => {
-                    setSelectedChapter(Number(e.target.value));
+                    setChosenChapter(Number(e.target.value));
                     setUnlockError(null);
                     setUnlockSuccess(null);
                   }}

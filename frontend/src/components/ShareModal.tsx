@@ -59,9 +59,11 @@ export function ShareModal({ itemType, itemId, itemName, onClose }: ShareModalPr
   }, [itemId, itemType, showToast]);
 
   useEffect(() => {
-    if (activeTab === 'manage') {
-      fetchShares();
-    }
+    if (activeTab !== 'manage') return;
+    const load = async () => {
+      await fetchShares();
+    };
+    load();
   }, [activeTab, fetchShares]);
 
   const handleCreate = async () => {
