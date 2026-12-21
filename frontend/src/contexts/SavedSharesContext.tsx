@@ -40,7 +40,10 @@ export function SavedSharesProvider({ children }: { children: ReactNode }) {
   }, [user, api]);
 
   useEffect(() => {
-    fetchSavedShares();
+    const load = async () => {
+      await fetchSavedShares();
+    };
+    load();
   }, [fetchSavedShares]);
 
   const saveLoadoutShare = useCallback(async (token: string): Promise<void> => {

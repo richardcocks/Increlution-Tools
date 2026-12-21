@@ -22,8 +22,8 @@ export function CompareLoadoutsPage({ onClose }: CompareLoadoutsPageProps) {
 
   const [leftLoadout, setLeftLoadout] = useState<Loadout | null>(null);
   const [rightLoadout, setRightLoadout] = useState<Loadout | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [showAllActions, setShowAllActions] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
   const [activeChapter, setActiveChapter] = useState<number | 'all'>('all');
@@ -40,15 +40,11 @@ export function CompareLoadoutsPage({ onClose }: CompareLoadoutsPageProps) {
 
   // Fetch both loadouts
   useEffect(() => {
-    if (!ids) {
-      setError('Invalid comparison URL. Please select two loadouts to compare.');
-      setLoading(false);
-      return;
-    }
+    if (!ids) return;
 
     const fetchLoadouts = async () => {
-      setLoading(true);
-      setError(null);
+      setFetching(true);
+      setFetchError(null);
       try {
         const [left, right] = await Promise.all([
           api.getLoadout(ids.left),
@@ -57,14 +53,17 @@ export function CompareLoadoutsPage({ onClose }: CompareLoadoutsPageProps) {
         setLeftLoadout(left);
         setRightLoadout(right);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load loadouts');
+        setFetchError(err instanceof Error ? err.message : 'Failed to load loadouts');
       } finally {
-        setLoading(false);
+        setFetching(false);
       }
     };
 
     fetchLoadouts();
   }, [ids, api]);
+
+  const loading = ids !== null && fetching;
+  const error = ids ? fetchError : 'Invalid comparison URL. Please select two loadouts to compare.';
 
   // Find differing actions
   const differingActionIds = useMemo(() => {

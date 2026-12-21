@@ -19,6 +19,19 @@ interface SharedFolderViewProps {
   onClose?: () => void;
 }
 
+// The folders to expand so the selected loadout is visible (just the root if there is none)
+function getInitialExpandedFolders(root: SharedFolderNode, loadoutId: number | null | undefined): Set<number> {
+  const findAncestors = (node: SharedFolderNode, path: number[]): number[] | null => {
+    if (node.loadouts.some(l => l.id === loadoutId)) return [...path, node.id];
+    for (const sub of node.subFolders) {
+      const result = findAncestors(sub, [...path, node.id]);
+      if (result) return result;
+    }
+    return null;
+  };
+  return new Set((loadoutId ? findAncestors(root, []) : null) ?? [root.id]);
+}
+
 export function SharedFolderView({ token, mode, selectedLoadoutId, onClose }: SharedFolderViewProps) {
   const { api, isGuest } = useApi();
   const { saveFolderShare, savedShares } = useSavedShares();
@@ -27,12 +40,14 @@ export function SharedFolderView({ token, mode, selectedLoadoutId, onClose }: Sh
   const { actions, loading: gameDataLoading } = useGameData();
 
   const [sharedFolder, setSharedFolder] = useState<SharedFolder | null>(null);
-  const [selectedLoadout, setSelectedLoadout] = useState<SharedFolderLoadout | null>(null);
+  const [fetchedLoadout, setFetchedLoadout] = useState<SharedFolderLoadout | null>(null);
+  const selectedLoadout = selectedLoadoutId ? fetchedLoadout : null;
   const [loading, setLoading] = useState(true);
   const [loadoutLoading, setLoadoutLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState<Set<number>>(new Set());
+  const [expandedFor, setExpandedFor] = useState<{ folder: SharedFolder; loadoutId: number | null | undefined } | null>(null);
 
   useEffect(() => {
     const fetchSharedFolder = async () => {
@@ -41,7 +56,6 @@ export function SharedFolderView({ token, mode, selectedLoadoutId, onClose }: Sh
       try {
         const data = await api.getSharedFolder(token);
         setSharedFolder(data);
-        setExpandedFolders(new Set([data.folderTree.id]));
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load shared folder');
       } finally {
@@ -53,40 +67,24 @@ export function SharedFolderView({ token, mode, selectedLoadoutId, onClose }: Sh
   }, [token, api]);
 
   // Expand the tree to reveal the selected loadout (and collapse unrelated branches)
-  useEffect(() => {
-    if (!sharedFolder) return;
-    const root = sharedFolder.folderTree;
-    if (!selectedLoadoutId) {
-      setExpandedFolders(new Set([root.id]));
-      return;
-    }
-    const findAncestors = (node: SharedFolderNode, path: number[]): number[] | null => {
-      if (node.loadouts.some(l => l.id === selectedLoadoutId)) return [...path, node.id];
-      for (const sub of node.subFolders) {
-        const result = findAncestors(sub, [...path, node.id]);
-        if (result) return result;
-      }
-      return null;
-    };
-    const ancestors = findAncestors(root, []);
-    setExpandedFolders(new Set(ancestors ?? [root.id]));
-  }, [selectedLoadoutId, sharedFolder]);
+  // Adjusted during render, so it only resets when the folder or selection changes.
+  if (sharedFolder && (expandedFor?.folder !== sharedFolder || expandedFor.loadoutId !== selectedLoadoutId)) {
+    setExpandedFor({ folder: sharedFolder, loadoutId: selectedLoadoutId });
+    setExpandedFolders(getInitialExpandedFolders(sharedFolder.folderTree, selectedLoadoutId));
+  }
 
   // Fetch the selected loadout when selectedLoadoutId changes
   useEffect(() => {
-    if (!selectedLoadoutId) {
-      setSelectedLoadout(null);
-      return;
-    }
+    if (!selectedLoadoutId) return;
 
     const fetchLoadout = async () => {
       setLoadoutLoading(true);
       try {
         const data = await api.getSharedFolderLoadout(token, selectedLoadoutId);
-        setSelectedLoadout(data);
+        setFetchedLoadout(data);
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Failed to load loadout', 'error');
-        setSelectedLoadout(null);
+        setFetchedLoadout(null);
       } finally {
         setLoadoutLoading(false);
       }
