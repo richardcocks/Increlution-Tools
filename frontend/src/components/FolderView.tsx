@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import type { FolderTreeNode, LoadoutSummary } from '../types/models';
+import { MAX_NAME_LENGTH } from '../types/models';
 import './FolderView.css';
 
 interface FolderViewProps {
@@ -112,6 +113,7 @@ export function FolderView({
               onKeyDown={handleKeyDown}
               autoFocus
               className="folder-view-name-input"
+              maxLength={MAX_NAME_LENGTH}
             />
           ) : (
             <h1

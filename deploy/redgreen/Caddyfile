@@ -1,11 +1,24 @@
 # Caddy configuration for Red/Green deployment
 # The switch.sh script updates the port (5000 for red, 5002 for green)
 
+{
+    servers {
+        # Only believe CF-Connecting-IP when the connection comes from Cloudflare.
+        # Ranges: https://www.cloudflare.com/ips/ (checked 2026-12-23)
+        # Direct connections fall back to the real peer address.
+        trusted_proxies static 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+        client_ip_headers CF-Connecting-IP
+    }
+}
+
 # Production - Red/Green
 automations.eterm.uk {
     # Points to currently active environment
     # Red = localhost:5000, Green = localhost:5002
-    reverse_proxy localhost:5000
+    reverse_proxy localhost:5000 {
+        # The app rate-limits by this address, so send only the verified client IP
+        header_up X-Forwarded-For {client_ip}
+    }
 
     encode gzip zstd
 
@@ -17,7 +30,10 @@ automations.eterm.uk {
 
 # Staging - Always separate
 staging.automations.eterm.uk {
-    reverse_proxy localhost:5001
+    reverse_proxy localhost:5001 {
+        # The app rate-limits by this address, so send only the verified client IP
+        header_up X-Forwarded-For {client_ip}
+    }
 
     encode gzip zstd
 

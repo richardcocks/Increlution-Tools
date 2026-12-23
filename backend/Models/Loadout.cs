@@ -2,6 +2,12 @@ using System.Text.Json;
 
 namespace IncrelutionAutomationEditor.Api.Models;
 
+/// <summary>
+/// A loadout without its Data, which can be large and isn't needed to list loadouts.
+/// </summary>
+public record LoadoutListing(
+    int Id, string Name, int FolderId, int? UserId, DateTime UpdatedAt, int SortOrder, bool IsProtected);
+
 public class Loadout
 {
     public int Id { get; set; }

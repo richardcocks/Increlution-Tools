@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, useImperativeHandle, forwardRef } from 'react';
 import type { Loadout } from '../types/models';
 import type { LoadoutData } from '../types/models';
+import { MAX_NAME_LENGTH } from '../types/models';
 import { useToast } from './Toast';
 import { parseLoadoutJson, LoadoutParseError } from '../utils/loadoutData';
 import { ShareModal } from './ShareModal';
@@ -114,6 +115,7 @@ const LoadoutHeader = forwardRef<LoadoutHeaderHandle, LoadoutHeaderProps>(({ loa
               onKeyDown={handleKeyDown}
               autoFocus
               className="loadout-name-input"
+              maxLength={MAX_NAME_LENGTH}
             />
           ) : (
             <h1

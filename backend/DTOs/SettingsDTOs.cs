@@ -99,6 +99,13 @@ public record UserSettings
     public UserSettings Sanitized() => this with
     {
         ThemePreference = ThemePreferences.Sanitize(ThemePreference),
-        ColorMode = ColorModes.Sanitize(ColorMode)
+        ColorMode = ColorModes.Sanitize(ColorMode),
+        // Clients can send null or oversized collections, so bound what gets stored
+        DefaultSkillPriorities = (DefaultSkillPriorities ?? new())
+            .Where(p => p.Key.Length <= 10 && p.Value is >= 0 and <= 4)
+            .Take(500)
+            .ToDictionary(p => p.Key, p => p.Value),
+        FavouriteActions = (FavouriteActions ?? new()).Distinct().Take(5000).ToList(),
+        UnlockedChapters = (UnlockedChapters ?? new()).Append(0).Where(c => c is >= 0 and <= 10).Distinct().Order().ToList()
     };
 }

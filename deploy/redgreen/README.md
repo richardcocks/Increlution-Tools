@@ -106,6 +106,10 @@ curl http://localhost:5002/api/actions  # or 5000, depending on which is inactiv
 4. Enable and start: `sudo systemctl enable --now increlution-editor-red`
 5. Configure Caddy with the provided Caddyfile
 
+The Caddyfile also passes the real client IP to the app for rate limiting. The global
+`servers` block must be the first block in `/etc/caddy/Caddyfile`. Check changes before
+reloading: `caddy validate --config /etc/caddy/Caddyfile`
+
 ## Files
 
 ```

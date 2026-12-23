@@ -4,7 +4,6 @@ using IncrelutionAutomationEditor.Api.Data;
 using IncrelutionAutomationEditor.Api.DTOs;
 using IncrelutionAutomationEditor.Api.Models;
 using IncrelutionAutomationEditor.Api.Services;
-using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.EntityFrameworkCore;
 
 namespace IncrelutionAutomationEditor.Api.Endpoints;
@@ -72,6 +71,7 @@ public static class LoadoutEndpoints
             return Results.Ok(loadout);
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("CreateLoadout");
 
         // DELETE /api/loadouts/{id} - Delete loadout
@@ -96,6 +96,7 @@ public static class LoadoutEndpoints
             return Results.Ok();
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("DeleteLoadout");
 
         // PUT /api/loadout/action - Update automation level for an action
@@ -104,7 +105,7 @@ public static class LoadoutEndpoints
             ClaimsPrincipal user,
             AppDbContext db,
             FolderService folderService,
-            IOutputCacheStore cacheStore,
+            LoadoutService loadoutService,
             AppLimits limits) =>
         {
             var userId = EndpointHelpers.GetUserId(user);
@@ -150,16 +151,18 @@ public static class LoadoutEndpoints
                 data[request.ActionType][request.ActionId] = request.AutomationLevel;
             }
 
+            // Only check additions, so entries can always be removed
+            if (request.AutomationLevel != null && loadoutService.ValidateData(data, limits) is { } dataError)
+                return Results.BadRequest(dataError);
+
             loadout.SetData(data);
             loadout.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
 
-            // Invalidate all cached shared loadouts (since we can't tag by individual loadout ID)
-            await cacheStore.EvictByTagAsync("shared-loadouts", default);
-
             return Results.Ok();
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("UpdateActionAutomationLevel");
 
         // PUT /api/loadouts/{id}/name - Update loadout name
@@ -168,8 +171,7 @@ public static class LoadoutEndpoints
             UpdateLoadoutNameRequest request,
             ClaimsPrincipal user,
             AppDbContext db,
-            FolderService folderService,
-            IOutputCacheStore cacheStore) =>
+            FolderService folderService) =>
         {
             var userId = EndpointHelpers.GetUserId(user);
             var loadout = await db.Loadouts.FirstOrDefaultAsync(l => l.Id == id && l.UserId == userId);
@@ -188,12 +190,10 @@ public static class LoadoutEndpoints
             loadout.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
 
-            // Invalidate all cached shared loadouts
-            await cacheStore.EvictByTagAsync("shared-loadouts", default);
-
             return Results.Ok(loadout);
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("UpdateLoadoutName");
 
         // PUT /api/loadouts/{id}/protection - Toggle loadout protection
@@ -223,7 +223,7 @@ public static class LoadoutEndpoints
             ClaimsPrincipal user,
             AppDbContext db,
             FolderService folderService,
-            IOutputCacheStore cacheStore,
+            LoadoutService loadoutService,
             AppLimits limits) =>
         {
             var userId = EndpointHelpers.GetUserId(user);
@@ -239,38 +239,20 @@ public static class LoadoutEndpoints
             if (folderService.IsFolderOrAncestorReadOnly(allFoldersForImport, loadout.FolderId))
                 return Results.BadRequest("Folder is read-only");
 
-            // Validate imported data
-            if (request.Data != null)
-            {
-                foreach (var (actionType, actions) in request.Data)
-                {
-                    // Validate action type
-                    if (actionType < 0 || actionType > 2)
-                        return Results.BadRequest("Invalid action type in import data");
-
-                    // Validate automation levels
-                    foreach (var (actionId, level) in actions)
-                    {
-                        if (level.HasValue &&
-                            (level.Value < limits.MinAutomationLevel || level.Value > limits.MaxAutomationLevel))
-                            return Results.BadRequest($"Invalid automation level in import data (must be {limits.MinAutomationLevel}-{limits.MaxAutomationLevel})");
-                    }
-                }
-            }
-
             if (request.Data == null)
                 return Results.BadRequest("Data is required");
+
+            if (loadoutService.ValidateData(request.Data, limits) is { } dataError)
+                return Results.BadRequest(dataError);
 
             loadout.SetData(request.Data);
             loadout.UpdatedAt = DateTime.UtcNow;
             await db.SaveChangesAsync();
 
-            // Invalidate all cached shared loadouts
-            await cacheStore.EvictByTagAsync("shared-loadouts", default);
-
             return Results.Ok();
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("ImportLoadout");
 
         // GET /api/loadouts/{id}/export - Export loadout data
@@ -318,6 +300,7 @@ public static class LoadoutEndpoints
             return Results.Ok();
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("MoveLoadout");
 
         // POST /api/loadouts/{id}/duplicate - Duplicate a loadout
@@ -363,6 +346,7 @@ public static class LoadoutEndpoints
             ));
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("DuplicateLoadout");
 
         return app;

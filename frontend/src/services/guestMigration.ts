@@ -2,6 +2,7 @@ import type { ApiType } from '../contexts/ApiContext';
 import type { GuestData } from './guestApi';
 import { GUEST_STORAGE_KEY } from './guestApi';
 import type { FolderTreeNode } from '../types/models';
+import { MAX_NAME_LENGTH } from '../types/models';
 import type { UserSettings } from '../types/settings';
 
 export interface MigrationProgress {
@@ -68,6 +69,11 @@ export function hasGuestSettings(data: GuestData): boolean {
   );
 }
 
+/** Guest names were never length-limited, but the server rejects long ones. */
+function toServerName(name: string): string {
+  return name.slice(0, MAX_NAME_LENGTH);
+}
+
 export async function migrateLoadouts(
   api: ApiType,
   guestData: GuestData,
@@ -96,7 +102,7 @@ export async function migrateLoadouts(
 
       onProgress({ phase: `Importing "${guestLoadout.name}"...`, current: completed, total });
 
-      const created = await api.createLoadout(guestLoadout.name, serverParentId);
+      const created = await api.createLoadout(toServerName(guestLoadout.name), serverParentId);
       await api.importLoadout(created.id, guestLoadout.data);
 
       if (guestLoadout.isProtected) {
@@ -112,7 +118,7 @@ export async function migrateLoadouts(
     for (const subFolder of guestFolder.subFolders) {
       onProgress({ phase: `Creating folder "${subFolder.name}"...`, current: completed, total });
 
-      const created = await api.createFolder(subFolder.name, serverParentId);
+      const created = await api.createFolder(toServerName(subFolder.name), serverParentId);
       foldersCreated++;
       completed++;
       onProgress({ phase: `Created folder "${subFolder.name}"`, current: completed, total });

@@ -24,11 +24,14 @@ public class AppLimits
     public int MinAutomationLevel { get; set; } = 0;
     public int MaxAutomationLevel { get; set; } = 4;
 
+    // Highest original action ID accepted per type (offset IDs are spaced 10000 apart)
+    public int MaxActionId { get; set; } = 9999;
+
     // Share expiration limits (in hours)
     public int MaxShareExpirationHours { get; set; } = 8760; // 1 year
 
-    // Request size limits
-    public int MaxLoadoutDataSizeBytes { get; set; } = 1048576; // 1 MB
+    // Stored size limit per loadout (setting every action in the game takes about 4 KB)
+    public int MaxLoadoutDataSizeBytes { get; set; } = 65536; // 64 KB
 
     // Rate limiting - Auth endpoints (login/register)
     public int AuthRateLimitPermitCount { get; set; } = 5;        // requests allowed

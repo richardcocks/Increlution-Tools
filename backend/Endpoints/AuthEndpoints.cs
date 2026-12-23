@@ -152,21 +152,7 @@ public static class AuthEndpoints
                     }
                 }
 
-                // Create claims and sign in
-                var claims = new List<Claim>
-                {
-                    new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                    new("DiscordId", user.DiscordId),
-                    new("DiscordUsername", user.DiscordUsername ?? "")
-                };
-
-                var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-                var principal = new ClaimsPrincipal(identity);
-
-                await httpContext.SignInAsync(
-                    CookieAuthenticationDefaults.AuthenticationScheme,
-                    principal,
-                    new AuthenticationProperties { IsPersistent = true });
+                await SessionService.SignInAsync(httpContext, identityDb, user);
 
                 return Results.Redirect($"{discord.FrontendUrl}/loadouts");
             }
@@ -222,30 +208,20 @@ public static class AuthEndpoints
                     await db.SaveChangesAsync();
                 }
 
-                // Create claims and sign in
-                var claims = new List<Claim>
-                {
-                    new(ClaimTypes.NameIdentifier, user.Id.ToString()),
-                    new("DiscordId", user.DiscordId),
-                    new("DiscordUsername", user.DiscordUsername ?? "")
-                };
-
-                var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-                var principal = new ClaimsPrincipal(identity);
-
-                await httpContext.SignInAsync(
-                    CookieAuthenticationDefaults.AuthenticationScheme,
-                    principal,
-                    new AuthenticationProperties { IsPersistent = true });
+                await SessionService.SignInAsync(httpContext, identityDb, user);
 
                 return Results.Ok(new UserInfo(user.Id, user.DiscordUsername ?? username));
             })
             .WithName("DevLogin");
         }
 
-        // POST /api/auth/logout - Sign out
-        app.MapPost("/api/auth/logout", async (HttpContext httpContext) =>
+        // POST /api/auth/logout - Sign out everywhere, so a copied cookie stops working too
+        app.MapPost("/api/auth/logout", async (ClaimsPrincipal user, IdentityAppDbContext identityDb, HttpContext httpContext) =>
         {
+            var appUser = await identityDb.Users.FindAsync(EndpointHelpers.GetUserId(user));
+            if (appUser != null)
+                await SessionService.RevokeSessionsAsync(identityDb, appUser);
+
             await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             return Results.Ok(new AuthResponse(true));
         })
@@ -305,6 +281,7 @@ public static class AuthEndpoints
             return Results.Ok(new AuthResponse(true));
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("DeleteAccount");
 
         return app;
