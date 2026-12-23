@@ -58,6 +58,8 @@ cd ../frontend && npm install
 ### Authentication
 Discord OAuth2 with cookie-based sessions. The frontend includes credentials with all API requests (`credentials: 'include'`). Users sign in via Discord OAuth to get a session cookie, and all folder/loadout operations are scoped to the authenticated user. No email or password is stored - only Discord ID and username.
 
+Each cookie carries the user's security stamp, checked on every request (`SessionService`). Logging out changes the stamp, which signs the user out on all devices.
+
 - **AuthContext**: React context providing auth state and `loginWithDiscord`/`logout` functions
 - **ProtectedRoute**: Redirects to /login if not authenticated
 - Routes:
@@ -181,6 +183,7 @@ Users can share loadouts and folders via tokenized links:
 - **Live references**: Shared items always show current data (not snapshots)
 - **Saved shares**: Logged-in viewers can save to "Others' Loadouts" in sidebar
 - **Chapter filtering**: Shares are filtered by the sharer's unlocked chapters at creation time
+- **Caching**: Share responses are cached for 5 minutes. Any endpoint that changes what a share shows must call `.EvictsSharedCache()`
 - **Root folder restriction**: Cannot share root folder ("My Loadouts")
 
 Key components:

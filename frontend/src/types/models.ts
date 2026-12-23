@@ -1,3 +1,6 @@
+// Longest folder/loadout name or chapter guess the server accepts
+export const MAX_NAME_LENGTH = 100;
+
 export interface IncrelutionAction {
   id: number;  // Unique database ID (offset by type)
   originalId: number;  // Original ID from Increlution (0-based per type, for export)

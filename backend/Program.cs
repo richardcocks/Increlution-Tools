@@ -4,8 +4,10 @@ using IncrelutionAutomationEditor.Api.Configuration;
 using IncrelutionAutomationEditor.Api.Data;
 using IncrelutionAutomationEditor.Api.Endpoints;
 using IncrelutionAutomationEditor.Api.Services;
+using IncrelutionAutomationEditor.Api.Utils;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -44,15 +46,26 @@ if (!string.IsNullOrEmpty(keysDirectory))
         .SetApplicationName("IncrelutionAutomationEditor");
 }
 
+// Caddy runs on the same host and passes the real client address in X-Forwarded-For.
+// The default options only trust that header from loopback connections.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor);
+
+// Enforce the DataAnnotations on request DTOs
+builder.Services.AddValidation();
+
 // Configure cookie authentication (replaces Identity)
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
     .AddCookie(options =>
     {
         options.Cookie.HttpOnly = true;
-        options.Cookie.SameSite = SameSiteMode.None;
+        // The dev frontend runs on a different scheme and port, which needs None. Deployed
+        // builds are same-origin, so Lax stops other sites from sending the session cookie.
+        options.Cookie.SameSite = builder.Environment.IsDevelopment() ? SameSiteMode.None : SameSiteMode.Lax;
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.ExpireTimeSpan = TimeSpan.FromDays(30);
         options.SlidingExpiration = true;
+        options.Events.OnValidatePrincipal = SessionService.ValidatePrincipalAsync;
         options.Events.OnRedirectToLogin = context =>
         {
             context.Response.StatusCode = 401;
@@ -87,35 +100,15 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-    // Auth endpoints - strict limit (login, register)
-    options.AddFixedWindowLimiter("auth", limiterOptions =>
-    {
-        limiterOptions.PermitLimit = rateLimitConfig.AuthRateLimitPermitCount;
-        limiterOptions.Window = TimeSpan.FromSeconds(rateLimitConfig.AuthRateLimitWindowSeconds);
-        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        limiterOptions.QueueLimit = rateLimitConfig.AuthRateLimitQueueLimit;
-    });
-
-    // General API - token bucket for burst tolerance (rapid wheel adjustments)
-    options.AddTokenBucketLimiter("api", limiterOptions =>
-    {
-        limiterOptions.TokenLimit = rateLimitConfig.ApiRateLimitTokenLimit;
-        limiterOptions.TokensPerPeriod = rateLimitConfig.ApiRateLimitTokensPerPeriod;
-        limiterOptions.ReplenishmentPeriod = TimeSpan.FromSeconds(rateLimitConfig.ApiRateLimitReplenishSeconds);
-        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        limiterOptions.QueueLimit = rateLimitConfig.ApiRateLimitQueueLimit;
-        limiterOptions.AutoReplenishment = true;
-    });
-
-    // Public endpoints - tighter limit for anonymous users only
-    options.AddSlidingWindowLimiter("public", limiterOptions =>
-    {
-        limiterOptions.PermitLimit = rateLimitConfig.PublicRateLimitPermitCount;
-        limiterOptions.Window = TimeSpan.FromSeconds(rateLimitConfig.PublicRateLimitWindowSeconds);
-        limiterOptions.SegmentsPerWindow = 4;
-        limiterOptions.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-        limiterOptions.QueueLimit = rateLimitConfig.PublicRateLimitQueueLimit;
-    });
+    // Auth endpoints - strict limit, per user or per client IP
+    options.AddPolicy("auth", context =>
+        RateLimitPartition.GetFixedWindowLimiter(RateLimitKeys.ForUserOrClient(context), _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = rateLimitConfig.AuthRateLimitPermitCount,
+            Window = TimeSpan.FromSeconds(rateLimitConfig.AuthRateLimitWindowSeconds),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = rateLimitConfig.AuthRateLimitQueueLimit
+        }));
 
     // Public-or-API: Uses "api" limits for authenticated users, "public" limits for anonymous
     options.AddPolicy("public-or-api", context =>
@@ -124,8 +117,7 @@ builder.Services.AddRateLimiter(options =>
         if (isAuthenticated)
         {
             // Authenticated users get generous token bucket limits
-            var userId = context.User?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? "unknown";
-            return RateLimitPartition.GetTokenBucketLimiter($"user:{userId}", _ => new TokenBucketRateLimiterOptions
+            return RateLimitPartition.GetTokenBucketLimiter(RateLimitKeys.ForUserOrClient(context), _ => new TokenBucketRateLimiterOptions
             {
                 TokenLimit = rateLimitConfig.ApiRateLimitTokenLimit,
                 TokensPerPeriod = rateLimitConfig.ApiRateLimitTokensPerPeriod,
@@ -138,8 +130,7 @@ builder.Services.AddRateLimiter(options =>
         else
         {
             // Anonymous users get tighter sliding window limits by IP
-            var clientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            return RateLimitPartition.GetSlidingWindowLimiter($"anon:{clientIp}", _ => new SlidingWindowRateLimiterOptions
+            return RateLimitPartition.GetSlidingWindowLimiter(RateLimitKeys.ForClient(context), _ => new SlidingWindowRateLimiterOptions
             {
                 PermitLimit = rateLimitConfig.PublicRateLimitPermitCount,
                 Window = TimeSpan.FromSeconds(rateLimitConfig.PublicRateLimitWindowSeconds),
@@ -153,8 +144,7 @@ builder.Services.AddRateLimiter(options =>
     // Global fallback policy using client IP (token bucket for burst tolerance)
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
     {
-        var clientIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-        return RateLimitPartition.GetTokenBucketLimiter(clientIp, _ => new TokenBucketRateLimiterOptions
+        return RateLimitPartition.GetTokenBucketLimiter(RateLimitKeys.ForClient(context), _ => new TokenBucketRateLimiterOptions
         {
             TokenLimit = rateLimitConfig.ApiRateLimitTokenLimit,
             TokensPerPeriod = rateLimitConfig.ApiRateLimitTokensPerPeriod,
@@ -215,11 +205,13 @@ builder.Services.AddOutputCache(options =>
         .Tag("gamedata"));
 
     // Cache shared loadouts for 5 minutes
-    // Tagged with "shared-loadouts" for bulk eviction when loadouts are updated
+    // Tagged for bulk eviction when loadouts, folders or shares change (see EvictsSharedCache).
+    // The query string is ignored, otherwise "?x=1" would bypass the cache.
     options.AddPolicy("SharedLoadout", policy => policy
-        .Expire(TimeSpan.FromMinutes(5))
+        .Expire(EndpointHelpers.SharedCacheDuration)
         .SetVaryByRouteValue("token")
-        .Tag("shared-loadouts"));
+        .SetVaryByQuery(Array.Empty<string>())
+        .Tag(EndpointHelpers.SharedCacheTag));
 });
 
 var app = builder.Build();
@@ -245,6 +237,8 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Configure the HTTP request pipeline
+app.UseForwardedHeaders();  // Must be first so rate limiting sees the real client IP
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();

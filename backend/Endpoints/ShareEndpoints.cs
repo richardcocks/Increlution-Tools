@@ -140,6 +140,7 @@ public static class ShareEndpoints
             return Results.Ok();
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("RevokeShare");
 
         // GET /api/share/{token} - View shared loadout (public, cached)
@@ -148,7 +149,8 @@ public static class ShareEndpoints
             AppDbContext db,
             IdentityAppDbContext identityDb,
             ShareService shareService,
-            GameDataService gameData) =>
+            GameDataService gameData,
+            HttpContext httpContext) =>
         {
             var share = await db.LoadoutShares
                 .Include(s => s.Loadout)
@@ -160,6 +162,7 @@ public static class ShareEndpoints
             // Check expiration
             if (shareService.IsShareExpired(share.ExpiresAt))
                 return Results.BadRequest(new SharedLoadoutErrorResponse("This share link has expired"));
+            LimitCacheToShareExpiry(httpContext, share.ExpiresAt);
 
             // Get owner name if attribution is enabled
             string? ownerName = null;
@@ -198,7 +201,7 @@ public static class ShareEndpoints
             var userId = GetUserId(user);
 
             // Check saved share limit
-            var savedCount = await db.SavedShares.CountAsync(s => s.UserId == userId);
+            var savedCount = await db.SavedShares.Where(s => s.UserId == userId).WhereNotExpired(DateTime.UtcNow).CountAsync();
             if (savedCount >= limits.MaxSavedSharesPerUser)
                 return Results.BadRequest($"Maximum saved shares ({limits.MaxSavedSharesPerUser}) reached");
 
@@ -265,6 +268,7 @@ public static class ShareEndpoints
 
             var savedShares = await db.SavedShares
                 .Where(s => s.UserId == userId)
+                .WhereNotExpired(DateTime.UtcNow)
                 .Include(s => s.LoadoutShare)
                 .ThenInclude(ls => ls!.Loadout)
                 .ToListAsync();
@@ -471,6 +475,7 @@ public static class ShareEndpoints
             return Results.Ok();
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("RevokeFolderShare");
 
         // PUT /api/folder-shares/{shareId}/token - Update folder share token
@@ -508,6 +513,7 @@ public static class ShareEndpoints
             ));
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("UpdateFolderShareToken");
 
         // POST /api/folder-shares/{shareId}/regenerate-token - Regenerate random token
@@ -541,6 +547,7 @@ public static class ShareEndpoints
             ));
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("RegenerateFolderShareToken");
 
         // GET /api/share/folder/{token} - View shared folder (public, cached)
@@ -549,7 +556,8 @@ public static class ShareEndpoints
             AppDbContext db,
             IdentityAppDbContext identityDb,
             ShareService shareService,
-            GameDataService gameData) =>
+            GameDataService gameData,
+            HttpContext httpContext) =>
         {
             var share = await db.FolderShares
                 .Include(s => s.Folder)
@@ -561,6 +569,7 @@ public static class ShareEndpoints
             // Check expiration
             if (shareService.IsShareExpired(share.ExpiresAt))
                 return Results.BadRequest(new SharedFolderErrorResponse("This share link has expired"));
+            LimitCacheToShareExpiry(httpContext, share.ExpiresAt);
 
             // Get owner name if attribution is enabled
             string? ownerName = null;
@@ -570,16 +579,15 @@ public static class ShareEndpoints
                 ownerName = owner?.DiscordUsername;
             }
 
-            // Load all folders and loadouts recursively under this folder
+            // Load the owner's folders to find everything under the shared one
             var allFolders = await db.Folders.Where(f => f.UserId == share.OwnerUserId).ToListAsync();
-            var allLoadouts = await db.Loadouts.Where(l => l.UserId == share.OwnerUserId).ToListAsync();
 
             // Collect all folder IDs including the shared folder and its descendants
             var folderIds = shareService.CollectFolderIds(share.FolderId, allFolders);
 
             // Filter to only folders in the shared tree
             var foldersInTree = allFolders.Where(f => folderIds.Contains(f.Id)).ToList();
-            var loadoutsInTree = allLoadouts.Where(l => folderIds.Contains(l.FolderId)).ToList();
+            var loadoutsInTree = await db.Loadouts.Where(l => folderIds.Contains(l.FolderId)).ToListingsAsync();
 
             // Build the tree
             var unlockedChapters = new HashSet<int>(share.GetUnlockedChapters());
@@ -608,7 +616,8 @@ public static class ShareEndpoints
             int loadoutId,
             AppDbContext db,
             ShareService shareService,
-            GameDataService gameData) =>
+            GameDataService gameData,
+            HttpContext httpContext) =>
         {
             var share = await db.FolderShares
                 .Include(s => s.Folder)
@@ -620,6 +629,7 @@ public static class ShareEndpoints
             // Check expiration
             if (shareService.IsShareExpired(share.ExpiresAt))
                 return Results.BadRequest(new SharedFolderErrorResponse("This share link has expired"));
+            LimitCacheToShareExpiry(httpContext, share.ExpiresAt);
 
             // Verify loadout is in the shared folder tree
             var allFolders = await db.Folders.Where(f => f.UserId == share.OwnerUserId).ToListAsync();
@@ -657,7 +667,7 @@ public static class ShareEndpoints
             var userId = GetUserId(user);
 
             // Check saved share limit
-            var savedCount = await db.SavedShares.CountAsync(s => s.UserId == userId);
+            var savedCount = await db.SavedShares.Where(s => s.UserId == userId).WhereNotExpired(DateTime.UtcNow).CountAsync();
             if (savedCount >= limits.MaxSavedSharesPerUser)
                 return Results.BadRequest($"Maximum saved shares ({limits.MaxSavedSharesPerUser}) reached");
 
@@ -703,10 +713,9 @@ public static class ShareEndpoints
 
             // Build folder tree for response
             var allFolders = await db.Folders.Where(f => f.UserId == share.OwnerUserId).ToListAsync();
-            var allLoadouts = await db.Loadouts.Where(l => l.UserId == share.OwnerUserId).ToListAsync();
             var folderIds = shareService.CollectFolderIds(share.FolderId, allFolders);
             var foldersInTree = allFolders.Where(f => folderIds.Contains(f.Id)).ToList();
-            var loadoutsInTree = allLoadouts.Where(l => folderIds.Contains(l.FolderId)).ToList();
+            var loadoutsInTree = await db.Loadouts.Where(l => folderIds.Contains(l.FolderId)).ToListingsAsync();
             var unlockedChapters = new HashSet<int>(share.GetUnlockedChapters());
 
             return Results.Ok(new SavedShareUnifiedResponse(
@@ -734,6 +743,7 @@ public static class ShareEndpoints
 
             var savedShares = await db.SavedShares
                 .Where(s => s.UserId == userId)
+                .WhereNotExpired(DateTime.UtcNow)
                 .Include(s => s.LoadoutShare)
                 .ThenInclude(ls => ls != null ? ls.Loadout : null)
                 .Include(s => s.FolderShare)
@@ -773,7 +783,7 @@ public static class ShareEndpoints
 
             var allLoadoutsByOwner = await db.Loadouts
                 .Where(l => l.UserId.HasValue && folderShareOwnerIds.Contains(l.UserId.Value))
-                .ToListAsync();
+                .ToListingsAsync();
             var loadoutsByOwner = allLoadoutsByOwner
                 .Where(l => l.UserId.HasValue)
                 .GroupBy(l => l.UserId!.Value)
@@ -809,7 +819,7 @@ public static class ShareEndpoints
                 {
                     // Use pre-fetched data instead of querying in loop
                     var ownerFolders = foldersByOwner.GetValueOrDefault(saved.FolderShare.OwnerUserId) ?? new List<Folder>();
-                    var ownerLoadouts = loadoutsByOwner.GetValueOrDefault(saved.FolderShare.OwnerUserId) ?? new List<Loadout>();
+                    var ownerLoadouts = loadoutsByOwner.GetValueOrDefault(saved.FolderShare.OwnerUserId) ?? new List<LoadoutListing>();
 
                     // Build folder tree from pre-fetched data
                     var folderIds = shareService.CollectFolderIds(saved.FolderShare.FolderId, ownerFolders);

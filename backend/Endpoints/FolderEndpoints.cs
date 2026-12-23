@@ -19,13 +19,11 @@ public static class FolderEndpoints
 
             var folders = await db.Folders
                 .Where(f => f.UserId == userId)
-                .Include(f => f.SubFolders)
-                .Include(f => f.Loadouts)
                 .ToListAsync();
 
             var loadouts = await db.Loadouts
                 .Where(l => l.UserId == userId)
-                .ToListAsync();
+                .ToListingsAsync();
 
             // Find root folder (the one with ParentId == null for this user)
             var rootFolder = folders.FirstOrDefault(f => f.ParentId == null);
@@ -136,6 +134,7 @@ public static class FolderEndpoints
             return Results.Ok(folder);
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("CreateFolder");
 
         // PUT /api/folders/{id} - Rename folder
@@ -161,6 +160,7 @@ public static class FolderEndpoints
             return Results.Ok(folder);
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("RenameFolder");
 
         // DELETE /api/folders/{id} - Delete folder
@@ -248,6 +248,7 @@ public static class FolderEndpoints
             return Results.Ok(new DeleteFolderResponse(foldersDeleted, loadoutsDeleted, protectedLoadoutsMoved));
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("DeleteFolder");
 
         // PUT /api/folders/{id}/parent - Move folder to a different parent
@@ -339,6 +340,7 @@ public static class FolderEndpoints
             return Results.Ok();
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("MoveFolder");
 
         // PUT /api/folders/{id}/reorder - Reorder items within a folder
@@ -401,6 +403,7 @@ public static class FolderEndpoints
             return Results.Ok();
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("ReorderFolderItems");
 
         // PUT /api/folders/{id}/readonly - Toggle folder read-only flag
@@ -475,6 +478,7 @@ public static class FolderEndpoints
             ));
         })
         .RequireAuthorization()
+        .EvictsSharedCache()
         .WithName("DuplicateFolder");
 
         return app;

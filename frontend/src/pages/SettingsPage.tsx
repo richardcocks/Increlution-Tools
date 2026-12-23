@@ -247,6 +247,7 @@ export function SettingsPage({ onClose }: { onClose: () => void }) {
                   type="text"
                   placeholder="Enter the first exploration name..."
                   value={explorationGuess}
+                  maxLength={100}
                   onChange={(e) => {
                     setExplorationGuess(e.target.value);
                     setUnlockError(null);

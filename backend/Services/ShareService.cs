@@ -122,7 +122,7 @@ public class ShareService
     public SharedFolderNode BuildSharedFolderTree(
         Folder folder,
         List<Folder> allFolders,
-        List<Loadout> allLoadouts,
+        List<LoadoutListing> allLoadouts,
         HashSet<int> unlockedChapters,
         IEnumerable<IncrelutionAction> allActions)
     {

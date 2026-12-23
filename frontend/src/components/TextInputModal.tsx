@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import { MAX_NAME_LENGTH } from '../types/models';
 import './TextInputModal.css';
 
 interface TextInputModalProps {
@@ -58,6 +59,7 @@ export function TextInputModal({
             onChange={e => setValue(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={placeholder}
+            maxLength={MAX_NAME_LENGTH}
           />
           <div className="text-input-modal-actions">
             <button type="button" className="text-input-modal-cancel" onClick={onCancel}>
